@@ -1,0 +1,52 @@
+---
+name: 'Deploy Slack Notify Post'
+description: >-
+  Post a Slack message to track a commit through its deployment purposes.
+  All failures are non-fatal.
+
+inputs:
+  tag:
+    description: 'GitHub release tag to display in Slack and use for release lookup. A non-empty tag must start with v.'
+    required: false
+    default: ''
+  tracked-purpose:
+    description: 'Comma-separated purposes in deployment order. The last purpose sets the deployment baseline.'
+    required: false
+    default: 'dev, stage, demo, prod'
+  jobNamePattern:
+    description: 'Job name template for live status lookup. $purpose is replaced with the tracked purpose name.'
+    required: false
+    default: 'deploy ($purpose)'
+  purpose:
+    description: 'Tracked deployment purpose that the status hint applies to'
+    required: false
+    default: ''
+  status:
+    description: 'Status hint for the specified purpose (a job result, or in_progress/pending)'
+    required: false
+    default: 'pending'
+  slack-bot-token:
+    description: 'Slack bot token with chat:write (empty = notifier no-ops)'
+    required: false
+    default: ''
+  slack-channel:
+    description: 'Slack channel id/name to post to (empty = notifier no-ops)'
+    required: false
+    default: ''
+  github-token:
+    description: >-
+      Token with contents:read for release notes, pull-requests:read for PR lookup,
+      and actions:read and deployments:read for job status and deploy history.
+    required: true
+  user-map-path:
+    description: 'Path to the GitHub-login -> Slack-id map, relative to the repo root'
+    required: false
+    default: '.github/deploy-notify/user-map.json'
+
+outputs:
+  context:
+    description: 'JSON with message IDs, tracked_purposes, tag, jobNamePattern, user-map-path, and slack-channel'
+
+runs:
+  using: 'node24'
+  main: 'index.js'
