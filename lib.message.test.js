@@ -422,6 +422,13 @@ describe('buildDeployMessage', () => {
   });
 });
 
+it('escapes purpose names in the deploy status fallback summary', () => {
+  const purposes = [{ name: '<!channel> & stage', status: 'pending' }];
+  const { text } = buildDeployMessage({ purposes });
+  expect(text).toContain('(&lt;!channel&gt; &amp; stage: queued)');
+  expect(text).not.toContain('<!channel>');
+});
+
 describe.each([
   ['deploy status', buildDeployMessage],
   ['announcement', buildProdAnnouncement],

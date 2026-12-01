@@ -27,7 +27,7 @@ function renderLink(url, label) {
   return `<${url}|${label}>`;
 }
 
-function renderSubject({ pr, commitUrl, shortSha }) {
+function renderSubject({pr, commitUrl, shortSha}) {
   if (pr) {
     return renderLink(pr.url, `#${pr.number} ${escapeSlackText(pr.title)}`);
   }
@@ -47,13 +47,13 @@ function parseTrackedPurposes(input = '') {
 }
 
 const PURPOSE_STATUS_PRESENTATION = {
-  pending: { emoji: ':white_circle:', label: 'queued' },
-  awaiting: { emoji: ':large_orange_circle:', label: 'awaiting', phrase: 'awaiting approval' },
-  in_progress: { emoji: ':large_yellow_circle:', label: 'deploying' },
-  success: { emoji: ':large_green_circle:', label: 'live' },
-  failure: { emoji: ':red_circle:', label: 'failed' },
-  blocked: { emoji: ':no_entry:', label: 'blocked' },
-  cancelled: { emoji: ':black_circle:', label: 'cancelled' },
+  pending: {emoji: ':white_circle:', label: 'queued'},
+  awaiting: {emoji: ':large_orange_circle:', label: 'awaiting', phrase: 'awaiting approval'},
+  in_progress: {emoji: ':large_yellow_circle:', label: 'deploying'},
+  success: {emoji: ':large_green_circle:', label: 'live'},
+  failure: {emoji: ':red_circle:', label: 'failed'},
+  blocked: {emoji: ':no_entry:', label: 'blocked'},
+  cancelled: {emoji: ':black_circle:', label: 'cancelled'},
 };
 
 function purposeStatusPresentation(status) {
@@ -90,7 +90,7 @@ function isTerminalStatus(status) {
   return status === 'success' || status === 'failure' || status === 'blocked' || status === 'cancelled';
 }
 
-function resolvePurposeStatuses({ names = DEFAULT_TRACKED_PURPOSES, hints = {}, jobs = {}, awaiting = [] } = {}) {
+function resolvePurposeStatuses({names = DEFAULT_TRACKED_PURPOSES, hints = {}, jobs = {}, awaiting = []} = {}) {
   const awaitingPurposes = new Set(awaiting || []);
   return names.map((name) => {
     const hint = normalizePurposeStatus(hints[name]);
@@ -183,21 +183,21 @@ function currentStatusHeadline(purposes) {
   const firstWith = (status) => (purposes || []).find((purpose) => purpose.status === status)?.name;
 
   const failed = firstWith('failure');
-  if (failed) return { emoji: ':red_circle:', text: `Failed at ${failed}` };
+  if (failed) return {emoji: ':red_circle:', text: `Failed at ${failed}`};
 
   const stopped = firstWith('blocked') || firstWith('cancelled');
-  if (stopped) return { emoji: ':no_entry:', text: `Stopped at ${stopped}` };
+  if (stopped) return {emoji: ':no_entry:', text: `Stopped at ${stopped}`};
 
   const deploying = firstWith('in_progress');
-  if (deploying) return { emoji: ':large_yellow_circle:', text: `Deploying to ${deploying}` };
+  if (deploying) return {emoji: ':large_yellow_circle:', text: `Deploying to ${deploying}`};
 
   const waiting = firstWith('awaiting');
-  if (waiting) return { emoji: ':large_orange_circle:', text: `Approval needed: ${waiting}` };
+  if (waiting) return {emoji: ':large_orange_circle:', text: `Approval needed: ${waiting}`};
 
   if (purposes?.length && purposes.every((purpose) => purpose.status === 'success')) {
-    return { emoji: ':white_check_mark:', text: `Live in ${purposes.at(-1).name}` };
+    return {emoji: ':white_check_mark:', text: `Live in ${purposes.at(-1).name}`};
   }
-  return { emoji: ':rocket:', text: 'Queued' };
+  return {emoji: ':rocket:', text: 'Queued'};
 }
 
 function formatRepositoryHeadline(repository, headline, tag = '') {
@@ -208,7 +208,7 @@ function formatRepositoryHeadline(repository, headline, tag = '') {
 
 function renderHeadlineBlock(emoji, headline) {
   const text = truncateSubject(`${emoji} ${headline}`, 150).toWellFormed();
-  return { type: 'header', text: { type: 'plain_text', text, emoji: true } };
+  return {type: 'header', text: {type: 'plain_text', text, emoji: true}};
 }
 
 function formatDuration(ms) {
@@ -230,7 +230,7 @@ function renderClockTime(iso) {
   return `<!date^${Math.floor(ms / 1000)}^{time}|${fallback} UTC>`;
 }
 
-function renderPurposeDetail({ status, createdAt, startedAt, completedAt }) {
+function renderPurposeDetail({status, createdAt, startedAt, completedAt}) {
   if (status === 'success' || status === 'failure' || status === 'cancelled') {
     const started = Date.parse(String(startedAt ?? ''));
     const finished = Date.parse(String(completedAt ?? ''));
@@ -250,16 +250,16 @@ function renderPurposeDetail({ status, createdAt, startedAt, completedAt }) {
 
 function renderPurposeFields(purposes) {
   return (purposes || []).flatMap((purpose) => {
-    const { emoji, label } = purposeStatusPresentation(purpose.status);
+    const {emoji, label} = purposeStatusPresentation(purpose.status);
     const detail = renderPurposeDetail(purpose);
     return [
-      { type: 'mrkdwn', text: `*${escapeSlackText(purpose.name)}*` },
-      { type: 'mrkdwn', text: `${emoji}  ${label}${detail ? `  ·  _${detail}_` : ''}` },
+      {type: 'mrkdwn', text: `*${escapeSlackText(purpose.name)}*`},
+      {type: 'mrkdwn', text: `${emoji}  ${label}${detail ? `  ·  _${detail}_` : ''}`},
     ];
   });
 }
 
-function renderFooter({ runUrl = '', compareUrl = '', commitUrl = null, shortSha = '', releaseUrl = '' }) {
+function renderFooter({runUrl = '', compareUrl = '', commitUrl = null, shortSha = '', releaseUrl = ''}) {
   const parts = [];
   if (runUrl) parts.push(renderLink(runUrl, 'View pipeline'));
   if (compareUrl) parts.push(renderLink(compareUrl, 'Compare'));
@@ -268,22 +268,22 @@ function renderFooter({ runUrl = '', compareUrl = '', commitUrl = null, shortSha
   return parts.join('  ·  ');
 }
 
-function buildFallbackText({ headline, subjectText, purposes }) {
+function buildFallbackText({headline, subjectText, purposes}) {
   const summary = purposes
-    .map((purpose) => `${purpose.name}: ${purposeStatusPhrase(purpose.status)}`)
+    .map((purpose) => `${escapeSlackText(purpose.name)}: ${purposeStatusPhrase(purpose.status)}`)
     .join(' · ');
   return `${escapeSlackText(headline)} — ${subjectText}${summary ? ` (${summary})` : ''}`;
 }
 
-function subjectPlainText({ pr, shortSha }) {
+function subjectPlainText({pr, shortSha}) {
   if (pr) return `#${pr.number} ${escapeSlackText(pr.title)}`;
   return shortSha || 'this commit';
 }
 
-function changeSubject({ release, changes, pr, shortSha }) {
+function changeSubject({release, changes, pr, shortSha}) {
   if (release) return release.url ? renderLink(release.url, 'Release notes') : 'Release notes';
   if (changes.length > 1) return renderChangeCount(changes.length, groupCommitsByAuthor(changes).length);
-  return subjectPlainText({ pr, shortSha });
+  return subjectPlainText({pr, shortSha});
 }
 
 function renderChangeCount(commitCount, authorCount) {
@@ -292,7 +292,7 @@ function renderChangeCount(commitCount, authorCount) {
   return `${commits} from ${authors}`;
 }
 
-function renderAuthorGroups({ groups, userMap = {}, repoUrl = '', maxPerAuthor = 5 }) {
+function renderAuthorGroups({groups, userMap = {}, repoUrl = '', maxPerAuthor = 5}) {
   return (groups || [])
     .map((group) => {
       const lines = group.commits
@@ -305,11 +305,11 @@ function renderAuthorGroups({ groups, userMap = {}, repoUrl = '', maxPerAuthor =
     .join('\n\n');
 }
 
-function renderChangeList({ changes, userMap = {}, repoUrl = '', compareUrl = '', maxPerAuthor = 5 }) {
+function renderChangeList({changes, userMap = {}, repoUrl = '', compareUrl = '', maxPerAuthor = 5}) {
   if (!changes || changes.length === 0) return null;
   const groups = groupCommitsByAuthor(changes);
   const summary = renderChangeCount(changes.length, groups.length);
-  const text = `${summary}\n\n${renderAuthorGroups({ groups, userMap, repoUrl, maxPerAuthor })}`;
+  const text = `${summary}\n\n${renderAuthorGroups({groups, userMap, repoUrl, maxPerAuthor})}`;
   const limit = 3000;
   if (text.length <= limit) return text;
 
@@ -330,26 +330,26 @@ function renderReleaseNotes(release) {
   if (!body) return null;
   const limit = 12000;
   const text = body.length > limit ? `${body.slice(0, limit - 1).toWellFormed()}…` : body;
-  return { type: 'markdown', text };
+  return {type: 'markdown', text};
 }
 
 function buildDeployMessage({
-  purposes,
-  repository,
-  tag,
-  pr,
-  mention,
-  runUrl = '',
-  commitUrl = null,
-  shortSha = '',
-  release = null,
-  changes = [],
-  userMap = {},
-  repoUrl = '',
-  compareUrl = '',
-  maxPerAuthor = 5,
-}) {
-  const { emoji, text: status } = currentStatusHeadline(purposes);
+                              purposes,
+                              repository,
+                              tag,
+                              pr,
+                              mention,
+                              runUrl = '',
+                              commitUrl = null,
+                              shortSha = '',
+                              release = null,
+                              changes = [],
+                              userMap = {},
+                              repoUrl = '',
+                              compareUrl = '',
+                              maxPerAuthor = 5,
+                            }) {
+  const {emoji, text: status} = currentStatusHeadline(purposes);
   const headline = formatRepositoryHeadline(repository, status, tag);
 
   const changeCount = changes.length;
@@ -358,49 +358,49 @@ function buildDeployMessage({
   if (!release && changeCount <= 1) {
     blocks.push({
       type: 'section',
-      text: { type: 'mrkdwn', text: `*${renderSubject({ pr, commitUrl, shortSha })}*\n${mention}` },
+      text: {type: 'mrkdwn', text: `*${renderSubject({pr, commitUrl, shortSha})}*\n${mention}`},
     });
   }
   const fields = renderPurposeFields(purposes);
-  if (fields.length) blocks.push({ type: 'divider' });
+  if (fields.length) blocks.push({type: 'divider'});
   const maxFieldsPerSection = 10;
   for (let offset = 0; offset < fields.length; offset += maxFieldsPerSection) {
-    blocks.push({ type: 'section', fields: fields.slice(offset, offset + maxFieldsPerSection) });
+    blocks.push({type: 'section', fields: fields.slice(offset, offset + maxFieldsPerSection)});
   }
   if (release) {
     const notes = renderReleaseNotes(release);
-    if (notes) blocks.push({ type: 'divider' }, notes);
+    if (notes) blocks.push({type: 'divider'}, notes);
   } else if (changeCount > 1) {
-    const list = renderChangeList({ changes, userMap, repoUrl, compareUrl, maxPerAuthor });
-    if (list) blocks.push({ type: 'divider' }, { type: 'section', text: { type: 'mrkdwn', text: list } });
+    const list = renderChangeList({changes, userMap, repoUrl, compareUrl, maxPerAuthor});
+    if (list) blocks.push({type: 'divider'}, {type: 'section', text: {type: 'mrkdwn', text: list}});
   }
-  const footer = renderFooter({ runUrl, compareUrl, commitUrl, shortSha, releaseUrl: release?.url });
-  if (footer) blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: footer }] });
+  const footer = renderFooter({runUrl, compareUrl, commitUrl, shortSha, releaseUrl: release?.url});
+  if (footer) blocks.push({type: 'context', elements: [{type: 'mrkdwn', text: footer}]});
 
   const text = buildFallbackText({
     headline,
-    subjectText: changeSubject({ release, changes, pr, shortSha }),
+    subjectText: changeSubject({release, changes, pr, shortSha}),
     purposes,
   });
-  return { text, blocks };
+  return {text, blocks};
 }
 
 function buildProdAnnouncement({
-  pr,
-  mention,
-  repository,
-  tag,
-  finalPurpose = DEFAULT_FINAL_PURPOSE,
-  runUrl = '',
-  commitUrl = null,
-  shortSha = '',
-  release = null,
-  changes = [],
-  userMap = {},
-  repoUrl = '',
-  compareUrl = '',
-  maxPerAuthor = 5,
-}) {
+                                 pr,
+                                 mention,
+                                 repository,
+                                 tag,
+                                 finalPurpose = DEFAULT_FINAL_PURPOSE,
+                                 runUrl = '',
+                                 commitUrl = null,
+                                 shortSha = '',
+                                 release = null,
+                                 changes = [],
+                                 userMap = {},
+                                 repoUrl = '',
+                                 compareUrl = '',
+                                 maxPerAuthor = 5,
+                               }) {
   const changeCount = changes.length;
   const destination = finalPurpose === DEFAULT_FINAL_PURPOSE ? 'production' : finalPurpose;
   const headline = formatRepositoryHeadline(repository, `Shipped to ${destination}`, tag);
@@ -409,19 +409,19 @@ function buildProdAnnouncement({
     const notes = renderReleaseNotes(release);
     if (notes) blocks.push(notes);
   } else if (changeCount > 1) {
-    const list = renderChangeList({ changes, userMap, repoUrl, compareUrl, maxPerAuthor });
-    if (list) blocks.push({ type: 'section', text: { type: 'mrkdwn', text: list } });
+    const list = renderChangeList({changes, userMap, repoUrl, compareUrl, maxPerAuthor});
+    if (list) blocks.push({type: 'section', text: {type: 'mrkdwn', text: list}});
   } else {
     blocks.push({
       type: 'section',
-      text: { type: 'mrkdwn', text: `*${renderSubject({ pr, commitUrl, shortSha })}*\n${mention}` },
+      text: {type: 'mrkdwn', text: `*${renderSubject({pr, commitUrl, shortSha})}*\n${mention}`},
     });
   }
-  const footer = renderFooter({ runUrl, compareUrl, commitUrl, shortSha, releaseUrl: release?.url });
-  if (footer) blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: footer }] });
-  const subjectText = changeSubject({ release, changes, pr, shortSha });
+  const footer = renderFooter({runUrl, compareUrl, commitUrl, shortSha, releaseUrl: release?.url});
+  if (footer) blocks.push({type: 'context', elements: [{type: 'mrkdwn', text: footer}]});
+  const subjectText = changeSubject({release, changes, pr, shortSha});
   const text = `${escapeSlackText(headline)} — ${subjectText}`;
-  return { text, blocks };
+  return {text, blocks};
 }
 
 function localHourInTimeZone(date, timeZone) {
@@ -440,10 +440,10 @@ function parseCronTime(schedule) {
   const minute = Number(fields[0]);
   const hour = Number(fields[1]);
   if (!Number.isInteger(hour) || !Number.isInteger(minute)) return null;
-  return { hour, minute };
+  return {hour, minute};
 }
 
-function shouldRunForSchedule({ schedule, date, timeZone, targetHour, force = false }) {
+function shouldRunForSchedule({schedule, date, timeZone, targetHour, force = false}) {
   if (force) return true;
   const cron = parseCronTime(schedule);
   if (!cron) return true;
@@ -453,7 +453,7 @@ function shouldRunForSchedule({ schedule, date, timeZone, targetHour, force = fa
   return localHourInTimeZone(intended, timeZone) === targetHour;
 }
 
-function isAutomatedCommit({ login = '', subject = '' } = {}) {
+function isAutomatedCommit({login = '', subject = ''} = {}) {
   if (login && login.endsWith('[bot]')) return true;
   return /\[changelog-assembly]/.test(subject);
 }
@@ -471,7 +471,7 @@ function truncateSubject(subject, max = 100) {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-function selectUndeployedCommits(commits, { nowMs, graceMs = 0 } = {}) {
+function selectUndeployedCommits(commits, {nowMs, graceMs = 0} = {}) {
   return (commits || []).filter((commit) => {
     if (isAutomatedCommit(commit)) return false;
     if (graceMs > 0 && commit.committedAt) {
@@ -488,7 +488,7 @@ function groupCommitsByAuthor(commits) {
     const key = commit.login || `name:${commit.authorName || 'unknown'}`;
     let group = groups.get(key);
     if (!group) {
-      group = { login: commit.login || null, authorName: commit.authorName || null, commits: [] };
+      group = {login: commit.login || null, authorName: commit.authorName || null, commits: []};
       groups.set(key, group);
     }
     group.commits.push(commit);
@@ -502,7 +502,7 @@ function authorLabel(group, userMap) {
   return 'an unknown author';
 }
 
-function renderCommitRef({ prNumber, htmlUrl, shortSha, subject }, repoUrl = '') {
+function renderCommitRef({prNumber, htmlUrl, shortSha, subject}, repoUrl = '') {
   const cleaned = prNumber ? String(subject ?? '').replace(/\s*\(#\d+\)\s*$/, '') : subject;
   const label = escapeSlackText(truncateSubject(cleaned));
   if (prNumber) {
@@ -514,15 +514,15 @@ function renderCommitRef({ prNumber, htmlUrl, shortSha, subject }, repoUrl = '')
 }
 
 function buildDigestText({
-  groups,
-  repository,
-  finalPurpose = DEFAULT_FINAL_PURPOSE,
-  userMap = {},
-  repoUrl = '',
-  compareUrl = '',
-  deployedShaShort = '',
-  maxPerAuthor = 5,
-}) {
+                           groups,
+                           repository,
+                           finalPurpose = DEFAULT_FINAL_PURPOSE,
+                           userMap = {},
+                           repoUrl = '',
+                           compareUrl = '',
+                           deployedShaShort = '',
+                           maxPerAuthor = 5,
+                         }) {
   const destination = escapeSlackText(finalPurpose);
   const totalCommits = groups.reduce((sum, group) => sum + group.commits.length, 0);
   const since =
@@ -543,7 +543,7 @@ function buildDigestText({
   return [
     ...header,
     '',
-    renderAuthorGroups({ groups, userMap, repoUrl, maxPerAuthor }),
+    renderAuthorGroups({groups, userMap, repoUrl, maxPerAuthor}),
     '',
     footer,
   ].join('\n');

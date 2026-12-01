@@ -73,7 +73,7 @@ jobs:
           tag: ${{ steps.clq-extract.outputs.tag }}
   tag:
     if: github.event_name == 'push'
-    needs: [ lint, validate-release ]
+    needs: [ lint, test, validate-release ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
