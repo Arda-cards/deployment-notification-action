@@ -89,7 +89,8 @@ this an environment in its API. A record can exist as soon as the job is release
 `inactive` must be `success` to qualify. The fallback checks up to 20
 successful runs of `DEPLOY_WORKFLOW` (`deploy.yaml` by default) and matches the branch locally because applying both
 the branch and success filters in the GitHub API has returned stale results. The fallback assumes the workflow succeeds only
-after the final purpose has deployed. Both lookups return `null` when they find no qualifying SHA.
+after the final purpose has deployed. It excludes `workflow_run` candidates because the run's head SHA can differ from
+the deployed commit. Both lookups return `null` when they find no qualifying SHA.
 
 The notifier excludes both the commit being built and the run's `GITHUB_SHA` from the baseline lookup. In a
 `workflow_run` deployment these can differ, and the final job may already have recorded a successful
@@ -107,8 +108,9 @@ squash-merge `(#123)` suffix, with a bare `#123` as a fallback.
 `buildDeployMessage` returns `{ text, blocks }`. `text` is the plain-text notification and accessibility fallback.
 The headline and fallback text use the repository name from the calling workflow's `owner/repo` value.
 The blocks place the status headline first, then the PR or commit title and author on their own lines for a single
-change. For multiple changes, the message shows the purpose rows before the grouped change list. Each row uses two
-Block Kit fields so Slack aligns the purpose name and status. Each section holds up to five rows.
+change. When filtering leaves one change from a different commit, the message shows that change and keeps the deployed
+head link in the footer. For multiple changes, the message shows the purpose rows before the grouped change list.
+Each row uses two Block Kit fields so Slack aligns the purpose name and status. Each section holds up to five rows.
 Status rows use colored dots, with a stop icon for
 `blocked`. The row can use a shorter label than the prose, such as “awaiting” for “awaiting approval.” Workflow run and
 comparison or commit links appear in a context footer. `buildProdAnnouncement` names the final purpose and uses the

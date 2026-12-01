@@ -71,15 +71,7 @@ async function fetchMessageArgs(inputs, finalPurpose) {
   const release = await fetchRelease({ repository, tag, token: githubToken, warn });
   if (release) return { ...message, release };
 
-  const pr = await fetchPrForCommit({
-    repository,
-    sha: commitSha,
-    token: githubToken,
-    warn,
-  });
   const userMap = readUserMap(workspace, userMapPath);
-  const mention = resolveMention(userMap, pr?.author);
-
   const { changes, base } = await fetchDeployChanges({
     repository,
     workflowFile,
@@ -88,9 +80,12 @@ async function fetchMessageArgs(inputs, finalPurpose) {
     runSha,
     token: githubToken,
   });
+  const singleChange = changes.length === 1 && changes[0].sha !== commitSha ? changes[0] : null;
+  const pr = singleChange ? null : await fetchPrForCommit({ repository, sha: commitSha, token: githubToken, warn });
+  const mention = resolveMention(userMap, pr?.author);
   const compareUrl = base ? `${repoUrl}/compare/${base.slice(0, 7)}...${shortSha}` : '';
   return {
-    ...message, pr, mention, changes, userMap, compareUrl,
+    ...message, pr, mention, changes, singleChange, userMap, compareUrl,
   };
 }
 

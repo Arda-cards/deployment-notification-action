@@ -1,6 +1,8 @@
 const {
   awaitingApprovalPurposes, compareCommits, fetchPrForCommit, lastSuccessfulDeploySha, runJobs,
 } = require('./io');
+const { buildDeployMessage, buildProdAnnouncement } = require('./lib');
+const { fetchMessageArgs } = require('./notify');
 
 jest.mock('./vendor/actions-toolkit/core.cjs', () => {
   const toolkit = jest.requireActual('./vendor/actions-toolkit/core.cjs');
@@ -46,6 +48,52 @@ test('uses the last successful deployment after skipping inactive statuses', asy
 
   await expect(lastSuccessfulDeploySha({ repository, token, excludeShas: ['current'] })).resolves.toBe('baseline');
   expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+test.each([
+  [[{ event: 'push', head_branch: 'main', head_sha: 'deployed' }], 'deployed'],
+  [[], null],
+])('skips workflow_run heads in the baseline fallback', async (olderRuns, expected) => {
+  mockGitHub({
+    [`${prefix}/deployments?environment=prod&per_page=20`]: { data: [] },
+    [`${prefix}/actions/workflows/deploy.yaml/runs?status=success&per_page=20`]: {
+      data: {
+        workflow_runs: [
+          { event: 'workflow_run', head_branch: 'main', head_sha: 'undeployed' },
+          ...olderRuns,
+        ],
+      },
+    },
+  });
+
+  await expect(lastSuccessfulDeploySha({ repository, token, workflowFile: 'deploy.yaml' })).resolves.toBe(expected);
+});
+
+test('shows the sole human change and keeps the deployed head link in both messages', async () => {
+  const commitSha = 'bbbbbbb123';
+  const serverUrl = 'https://github.com';
+  const repoUrl = `${serverUrl}/${repository}`;
+  mockGitHub({
+    [`${prefix}/deployments?environment=prod&per_page=20`]: { data: [{ id: 1, sha: 'base' }] },
+    [`${prefix}/deployments/1/statuses?per_page=100`]: { data: [{ state: 'success' }] },
+    [`${prefix}/compare/base...${commitSha}?per_page=100`]: {
+      data: {
+        commits: [
+          { sha: 'aaaaaaa123', author: { login: 'alice' }, commit: { message: 'Fix checkout (#42)' } },
+          { sha: commitSha, commit: { message: '[changelog-assembly] Update release notes' } },
+        ],
+      },
+    },
+  });
+
+  const args = await fetchMessageArgs({ repository, serverUrl, commitSha, githubToken: token }, 'prod');
+  for (const buildMessage of [buildDeployMessage, buildProdAnnouncement]) {
+    const { text, blocks } = buildMessage({ ...args, purposes: [{ name: 'prod', status: 'success' }] });
+    const change = `<${repoUrl}/pull/42|#42 Fix checkout>`;
+    expect(text).toContain(change);
+    expect(blocks[1].text.text).toBe(`*${change}*\n@alice`);
+    expect(blocks.at(-1).elements[0].text).toContain(`<${repoUrl}/commit/${commitSha}|bbbbbbb>`);
+  }
 });
 
 test('returns comparison commits from every page in chronological order', async () => {

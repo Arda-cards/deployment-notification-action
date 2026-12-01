@@ -18,7 +18,7 @@ function parseUserMap(text) {
 
 function resolveMention(userMap, login) {
   if (!login) return 'the author';
-  const slackId = userMap[login];
+  const slackId = Object.hasOwn(userMap, login) ? userMap[login] : null;
   if (slackId) return `<@${slackId}>`;
   return `@${escapeSlackText(login)}`;
 }
@@ -280,10 +280,17 @@ function subjectPlainText({pr, shortSha}) {
   return shortSha || 'this commit';
 }
 
-function changeSubject({release, changes, pr, shortSha}) {
+function changeSubject({release, changes, pr, shortSha, singleChange, repoUrl}) {
   if (release) return release.url ? renderLink(release.url, 'Release notes') : 'Release notes';
   if (changes.length > 1) return renderChangeCount(changes.length, groupCommitsByAuthor(changes).length);
+  if (singleChange) return renderCommitRef(singleChange, repoUrl);
   return subjectPlainText({pr, shortSha});
+}
+
+function renderSingleChangeBlock({singleChange, repoUrl, userMap, pr, commitUrl, shortSha, mention}) {
+  const subject = singleChange ? renderCommitRef(singleChange, repoUrl) : renderSubject({pr, commitUrl, shortSha});
+  const author = singleChange ? authorLabel(singleChange, userMap) : mention;
+  return {type: 'section', text: {type: 'mrkdwn', text: `*${subject}*\n${author}`}};
 }
 
 function renderChangeCount(commitCount, authorCount) {
@@ -344,6 +351,7 @@ function buildDeployMessage({
                               shortSha = '',
                               release = null,
                               changes = [],
+                              singleChange = null,
                               userMap = {},
                               repoUrl = '',
                               compareUrl = '',
@@ -356,10 +364,7 @@ function buildDeployMessage({
 
   const blocks = [renderHeadlineBlock(emoji, headline)];
   if (!release && changeCount <= 1) {
-    blocks.push({
-      type: 'section',
-      text: {type: 'mrkdwn', text: `*${renderSubject({pr, commitUrl, shortSha})}*\n${mention}`},
-    });
+    blocks.push(renderSingleChangeBlock({singleChange, repoUrl, userMap, pr, commitUrl, shortSha, mention}));
   }
   const fields = renderPurposeFields(purposes);
   if (fields.length) blocks.push({type: 'divider'});
@@ -379,28 +384,29 @@ function buildDeployMessage({
 
   const text = buildFallbackText({
     headline,
-    subjectText: changeSubject({release, changes, pr, shortSha}),
+    subjectText: changeSubject({release, changes, pr, shortSha, singleChange, repoUrl}),
     purposes,
   });
   return {text, blocks};
 }
 
 function buildProdAnnouncement({
-                                 pr,
-                                 mention,
-                                 repository,
-                                 tag,
-                                 finalPurpose = DEFAULT_FINAL_PURPOSE,
-                                 runUrl = '',
-                                 commitUrl = null,
-                                 shortSha = '',
-                                 release = null,
-                                 changes = [],
-                                 userMap = {},
-                                 repoUrl = '',
-                                 compareUrl = '',
-                                 maxPerAuthor = 5,
-                               }) {
+  pr,
+  mention,
+  repository,
+  tag,
+  finalPurpose = DEFAULT_FINAL_PURPOSE,
+  runUrl = '',
+  commitUrl = null,
+  shortSha = '',
+  release = null,
+  changes = [],
+  singleChange = null,
+  userMap = {},
+  repoUrl = '',
+  compareUrl = '',
+  maxPerAuthor = 5,
+}) {
   const changeCount = changes.length;
   const destination = finalPurpose === DEFAULT_FINAL_PURPOSE ? 'production' : finalPurpose;
   const headline = formatRepositoryHeadline(repository, `Shipped to ${destination}`, tag);
@@ -412,14 +418,11 @@ function buildProdAnnouncement({
     const list = renderChangeList({changes, userMap, repoUrl, compareUrl, maxPerAuthor});
     if (list) blocks.push({type: 'section', text: {type: 'mrkdwn', text: list}});
   } else {
-    blocks.push({
-      type: 'section',
-      text: {type: 'mrkdwn', text: `*${renderSubject({pr, commitUrl, shortSha})}*\n${mention}`},
-    });
+    blocks.push(renderSingleChangeBlock({singleChange, repoUrl, userMap, pr, commitUrl, shortSha, mention}));
   }
   const footer = renderFooter({runUrl, compareUrl, commitUrl, shortSha, releaseUrl: release?.url});
   if (footer) blocks.push({type: 'context', elements: [{type: 'mrkdwn', text: footer}]});
-  const subjectText = changeSubject({release, changes, pr, shortSha});
+  const subjectText = changeSubject({release, changes, pr, shortSha, singleChange, repoUrl});
   const text = `${escapeSlackText(headline)} — ${subjectText}`;
   return {text, blocks};
 }
@@ -514,15 +517,15 @@ function renderCommitRef({prNumber, htmlUrl, shortSha, subject}, repoUrl = '') {
 }
 
 function buildDigestText({
-                           groups,
-                           repository,
-                           finalPurpose = DEFAULT_FINAL_PURPOSE,
-                           userMap = {},
-                           repoUrl = '',
-                           compareUrl = '',
-                           deployedShaShort = '',
-                           maxPerAuthor = 5,
-                         }) {
+  groups,
+  repository,
+  finalPurpose = DEFAULT_FINAL_PURPOSE,
+  userMap = {},
+  repoUrl = '',
+  compareUrl = '',
+  deployedShaShort = '',
+  maxPerAuthor = 5,
+}) {
   const destination = escapeSlackText(finalPurpose);
   const totalCommits = groups.reduce((sum, group) => sum + group.commits.length, 0);
   const since =

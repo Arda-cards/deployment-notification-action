@@ -59,6 +59,11 @@ describe('parseUserMap', () => {
 });
 
 describe('resolveMention', () => {
+  it.each(['constructor', 'toString'])('uses a plain-text fallback for unmapped login %s', (login) => {
+    expect(resolveMention({}, login)).toBe(`@${login}`);
+    expect(resolveMention({ [login]: 'U123' }, login)).toBe('<@U123>');
+  });
+
   it('prefers a mapped Slack id (real ping)', () => {
     expect(resolveMention({ octocat: 'U123' }, 'octocat')).toBe('<@U123>');
   });

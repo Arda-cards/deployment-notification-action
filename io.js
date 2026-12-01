@@ -105,7 +105,8 @@ async function lastSuccessfulRunSha({ repository, workflowFile, branch, excludeS
       ...repo, workflow_id: workflowFile, status: 'success', per_page: FRONTIER_LOOKBACK,
     });
     const run = data.workflow_runs.find(
-      (candidate) => candidate.head_branch === branch && !excludeShas.includes(candidate.head_sha),
+      (candidate) => candidate.event !== 'workflow_run' &&
+        candidate.head_branch === branch && !excludeShas.includes(candidate.head_sha),
     );
     return run?.head_sha || null;
   });
