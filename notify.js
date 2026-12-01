@@ -7,7 +7,7 @@ const {
 } = require('./lib');
 const {
   createLogger,
-  githubApi,
+  fetchPrForCommit,
   fetchRelease,
   readUserMap,
   lastSuccessfulDeploySha,
@@ -22,19 +22,6 @@ const CONFIRM_ATTEMPTS = 5;
 const CONFIRM_DELAY_MS = 3000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function fetchPrForCommit({ repository, sha, token }) {
-  if (!sha) return null;
-  const prs = await githubApi(`/repos/${repository}/commits/${sha}/pulls`, token, { warn });
-  if (!Array.isArray(prs) || prs.length === 0) return null;
-  const pr = prs[0];
-  return {
-    number: pr.number,
-    title: pr.title ?? '',
-    url: pr.html_url,
-    author: pr.user?.login ?? null,
-  };
-}
 
 async function fetchPurposes({ repository, runId, token, names, hints, jobNamePattern }) {
   let purposes = resolvePurposeStatuses({ names, hints });
@@ -88,6 +75,7 @@ async function fetchMessageArgs(inputs, finalPurpose) {
     repository,
     sha: commitSha,
     token: githubToken,
+    warn,
   });
   const userMap = readUserMap(workspace, userMapPath);
   const mention = resolveMention(userMap, pr?.author);

@@ -18,15 +18,15 @@
 
 The actions use GitHub's `@actions/core` package to read inputs, write the `context` output, and register the Slack and
 GitHub tokens for masking in runner logs. It also issues warning and notice annotations. The actions use
-`@actions/github` for release lookups. The shared Toolkit bundle is
-included in the repository so workflows can run
+`@actions/github` for GitHub REST requests and use Octokit to paginate workflow jobs, comparisons, and deployment statuses.
+The shared Toolkit bundle is included in the repository so workflows can run
 the actions directly. When updating the dependency, run `npm ci` followed by `npm run build` and include the regenerated
 bundle and license notices under `vendor/actions-toolkit/`.
 
 ## Error handling
 
-Each entry point catches runtime errors, emits a warning that names the failed operation, and exits successfully. `githubApi`
-returns `null` after warning about an HTTP or network failure. The Slack helpers throw when Slack reports an error so the
+Each entry point catches runtime errors, emits a warning that names the failed operation, and exits successfully. GitHub
+lookups warn on request failures and return an empty result. The Slack helpers throw when Slack reports an error so the
 entry point can report it consistently. A missing or invalid user map behaves as an empty map.
 
 ## Deployment notification
@@ -61,7 +61,9 @@ upstream dependency prevented it from running. Empty and unrecognized values map
 `runJobs` and `awaitingApprovalPurposes` require `actions: read`. They return empty lists on failure. `indexPurposeJobs`
 substitutes each tracked purpose for `$purpose` in `jobNamePattern`. It matches job names case-insensitively,
 including reusable workflow names such as `deploy (stage) / Apply`. A pattern without `$purpose` matches
-no jobs. The index keeps the first match because a rerun can include the original job in the list.
+no jobs. The index groups distinct matching jobs by GitHub job ID. A grouped purpose
+fails if any child fails or times out, and succeeds when every child completes successfully. While the group is active,
+any running child marks the purpose as deploying. The job lookup follows every page of results.
 Each resolved purpose carries its name, status, nullable `createdAt`, `startedAt`, and `completedAt` timestamps, and
 a `source` of `hint`, `job`, or `approval`. The notifier checks the live run up to five times, three seconds apart, while
 an `in_progress` hint remains unconfirmed. This gives the job or its approval time to appear in the API.
@@ -83,8 +85,8 @@ with that exact tag. A match supplies the release body and a release link. A rel
 When the tag is blank, the release is missing, or the lookup fails, the action uses the commit comparison.
 
 `lastSuccessfulDeploySha` first checks the 20 most recent deployment records for the last tracked purpose. GitHub calls
-this an environment in its API. A record can exist as soon as the job is released. Its latest status must be `success`
-to qualify. The fallback checks up to 20
+this an environment in its API. A record can exist as soon as the job is released. Its latest status other than
+`inactive` must be `success` to qualify. The fallback checks up to 20
 successful runs of `DEPLOY_WORKFLOW` (`deploy.yaml` by default) and matches the branch locally because applying both
 the branch and success filters in the GitHub API has returned stale results. The fallback assumes the workflow succeeds only
 after the final purpose has deployed. Both lookups return `null` when they find no qualifying SHA.
@@ -92,9 +94,9 @@ after the final purpose has deployed. Both lookups return `null` when they find 
 The notifier excludes both the commit being built and the run's `GITHUB_SHA` from the baseline lookup. In a
 `workflow_run` deployment these can differ, and the final job may already have recorded a successful
 deployment when the notifier runs. `compareCommits` returns GitHub's oldest-first order and defaults its head to
-`main`. The notifier reverses the range for display. It drops `[changelog-assembly]` commits and commits authored by a
-login ending in `[bot]`. Keep the changelog marker in sync with the calling repository's release workflow. If the
-baseline cannot be found, the message identifies the head commit on its own.
+`main`. It follows every page, and the notifier reverses the full range for display. It drops `[changelog-assembly]`
+commits and commits authored by a login ending in `[bot]`. Keep the changelog marker in sync with the calling
+repository's release workflow. If the baseline cannot be found, the message identifies the head commit on its own.
 
 The normalized comparison records contain `sha`, `shortSha`, `login`, `authorName`, `subject`, `committedAt`, `htmlUrl`,
 and `prNumber`. The committer's date takes precedence over the author's date. `parsePrNumber` prefers a trailing
@@ -127,6 +129,10 @@ characters by default.
 default cap is five commits per author, with a `+N more` line for the remainder. `resolveMention` uses `<@SLACKID>` to
 notify a mapped user, `@login` as plain text for an unmapped login, and a neutral fallback for an unknown author. A
 group with only a Git author name uses that name in bold.
+
+Deployment status messages and announcements keep the full change count and fit their change lists into a Slack section.
+When the list exceeds 3,000 characters, it ends at a complete line and links to the GitHub comparison when available.
+[Slack section limits](https://docs.slack.dev/reference/block-kit/blocks/section-block/)
 
 ## Undeployed digest
 

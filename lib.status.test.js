@@ -74,7 +74,7 @@ describe('indexPurposeJobs', () => {
     expect(index.demo.status).toBe('in_progress');
   });
 
-  it('keeps the first job per purpose and tolerates junk', () => {
+  it('keeps the first instance of a duplicate job name and tolerates junk', () => {
     const index = indexPurposeJobs([
       { name: 'deploy (prod) / Deploy to prod', status: 'in_progress' },
       { name: 'deploy (prod) / Deploy to prod', status: 'queued' },
@@ -83,6 +83,29 @@ describe('indexPurposeJobs', () => {
     ]);
     expect(index.prod.status).toBe('in_progress');
     expect(indexPurposeJobs(null)).toEqual({});
+  });
+
+  it.each([
+    ['queued', null, 'pending'],
+    ['in_progress', null, 'in_progress'],
+    ['completed', 'failure', 'failure'],
+    ['completed', 'timed_out', 'failure'],
+    ['completed', 'skipped', 'blocked'],
+    ['completed', 'success', 'success'],
+  ])('resolves reusable workflow deploy job %s/%s as %s after the build succeeds', (status, conclusion, expected) => {
+    const jobs = indexPurposeJobs([
+      { name: 'deploy (stage) / Build', status: 'completed', conclusion: 'success' },
+      { name: 'deploy (stage) / Deploy', status, conclusion },
+    ]);
+    expect(resolvePurposeStatuses({ names: ['stage'], jobs })[0].status).toBe(expected);
+  });
+
+  it('includes distinct jobs with the same displayed name', () => {
+    const jobs = indexPurposeJobs([
+      { id: 1, name: 'deploy (stage) / Deploy', status: 'completed', conclusion: 'success' },
+      { id: 2, name: 'deploy (stage) / Deploy', status: 'in_progress' },
+    ]);
+    expect(jobs.stage.status).toBe('in_progress');
   });
 
   it('substitutes every placeholder literally in a custom pattern', () => {
@@ -97,6 +120,12 @@ describe('indexPurposeJobs', () => {
 
 describe('resolvePurposeStatuses', () => {
   const hints = { stage: 'success', demo: 'pending', prod: 'pending' };
+
+  it('shows a completed single job that timed out as failed', () => {
+    const jobs = { stage: { status: 'completed', conclusion: 'timed_out' } };
+    expect(resolvePurposeStatuses({ names: ['stage'], jobs })[0].status).toBe('failure');
+    expect(resolvePurposeStatuses({ names: ['stage'], hints: { stage: 'timed_out' } })[0].status).toBe('failure');
+  });
 
   it('trusts a terminal workflow hint over the live run', () => {
     const [, stage] = resolvePurposeStatuses({

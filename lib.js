@@ -74,6 +74,7 @@ function normalizePurposeStatus(raw) {
     case 'success':
       return 'success';
     case 'failure':
+    case 'timed_out':
       return 'failure';
     case 'cancelled':
       return 'cancelled';
@@ -119,6 +120,32 @@ function resolvePurposeStatuses({ names = DEFAULT_TRACKED_PURPOSES, hints = {}, 
   });
 }
 
+function aggregatePurposeJobs(jobs) {
+  if (jobs.length === 1) return jobs[0];
+
+  const conclusions = jobs.filter((job) => job.status === 'completed')
+    .map((job) => normalizePurposeStatus(job.conclusion));
+  const failure = conclusions.includes('failure');
+  let status = 'queued';
+  let conclusion = null;
+  if (failure || conclusions.length === jobs.length) {
+    status = 'completed';
+    const priority = ['failure', 'cancelled', 'blocked', 'pending'];
+    conclusion = priority.find((result) => conclusions.includes(result)) ?? 'success';
+  } else if (jobs.some((job) => job.status === 'in_progress')) {
+    status = 'in_progress';
+  }
+
+  const times = (key) => jobs.map((job) => job[key]).filter(Boolean).sort();
+  return {
+    status,
+    conclusion,
+    createdAt: times('createdAt')[0] ?? null,
+    startedAt: times('startedAt')[0] ?? null,
+    completedAt: times('completedAt').at(-1) ?? null,
+  };
+}
+
 function indexPurposeJobs(jobs, names = DEFAULT_TRACKED_PURPOSES, jobNamePattern) {
   const pattern = jobNamePattern?.trim() || DEFAULT_JOB_NAME_PATTERN;
   if (!pattern.includes('$purpose')) return {};
@@ -126,16 +153,21 @@ function indexPurposeJobs(jobs, names = DEFAULT_TRACKED_PURPOSES, jobNamePattern
     pattern.replaceAll('$purpose', () => name).toLowerCase(),
     name,
   ]));
-  const index = new Map();
+  const groups = new Map();
   for (const job of jobs || []) {
     const separator = ' / ';
-    let jobName = String(job?.name ?? '').trim().toLowerCase();
+    const fullName = String(job?.name ?? '').trim().toLowerCase();
+    let jobName = fullName;
     while (!purposesByJobName.has(jobName) && jobName.includes(separator)) {
       jobName = jobName.slice(0, jobName.lastIndexOf(separator));
     }
     const purpose = purposesByJobName.get(jobName);
-    if (purpose === undefined || index.has(purpose)) continue;
-    index.set(purpose, {
+    if (purpose === undefined) continue;
+    if (!groups.has(purpose)) groups.set(purpose, new Map());
+    const group = groups.get(purpose);
+    const jobKey = job.id ?? fullName;
+    if (group.has(jobKey)) continue;
+    group.set(jobKey, {
       status: job.status ?? null,
       conclusion: job.conclusion ?? null,
       createdAt: job.createdAt ?? null,
@@ -143,7 +175,8 @@ function indexPurposeJobs(jobs, names = DEFAULT_TRACKED_PURPOSES, jobNamePattern
       completedAt: job.completedAt ?? null,
     });
   }
-  return Object.fromEntries(index);
+  const summaries = [...groups].map(([purpose, group]) => [purpose, aggregatePurposeJobs([...group.values()])]);
+  return Object.fromEntries(summaries);
 }
 
 function currentStatusHeadline(purposes) {
@@ -243,7 +276,7 @@ function buildFallbackText({ headline, subjectText, purposes }) {
 }
 
 function subjectPlainText({ pr, shortSha }) {
-  if (pr) return `#${pr.number} ${pr.title}`;
+  if (pr) return `#${pr.number} ${escapeSlackText(pr.title)}`;
   return shortSha || 'this commit';
 }
 
@@ -272,14 +305,24 @@ function renderAuthorGroups({ groups, userMap = {}, repoUrl = '', maxPerAuthor =
     .join('\n\n');
 }
 
-function renderChangeList({ changes, userMap = {}, repoUrl = '', maxPerAuthor = 5 }) {
+function renderChangeList({ changes, userMap = {}, repoUrl = '', compareUrl = '', maxPerAuthor = 5 }) {
   if (!changes || changes.length === 0) return null;
   const groups = groupCommitsByAuthor(changes);
-  return [
-    renderChangeCount(changes.length, groups.length),
-    '',
-    renderAuthorGroups({ groups, userMap, repoUrl, maxPerAuthor }),
-  ].join('\n');
+  const summary = renderChangeCount(changes.length, groups.length);
+  const text = `${summary}\n\n${renderAuthorGroups({ groups, userMap, repoUrl, maxPerAuthor })}`;
+  const limit = 3000;
+  if (text.length <= limit) return text;
+
+  const more = compareUrl && `… ${renderLink(compareUrl, 'View all changes')}`;
+  const overflow = more && more.length <= limit - summary.length - 2 ? more : '… More changes omitted.';
+  const lines = [];
+  let remaining = limit - overflow.length - 2;
+  for (const line of text.split('\n')) {
+    if (line.length > remaining) break;
+    lines.push(line);
+    remaining -= line.length + 1;
+  }
+  return `${lines.join('\n').trimEnd()}\n\n${overflow}`;
 }
 
 function renderReleaseNotes(release) {
@@ -328,7 +371,7 @@ function buildDeployMessage({
     const notes = renderReleaseNotes(release);
     if (notes) blocks.push({ type: 'divider' }, notes);
   } else if (changeCount > 1) {
-    const list = renderChangeList({ changes, userMap, repoUrl, maxPerAuthor });
+    const list = renderChangeList({ changes, userMap, repoUrl, compareUrl, maxPerAuthor });
     if (list) blocks.push({ type: 'divider' }, { type: 'section', text: { type: 'mrkdwn', text: list } });
   }
   const footer = renderFooter({ runUrl, compareUrl, commitUrl, shortSha, releaseUrl: release?.url });
@@ -366,7 +409,7 @@ function buildProdAnnouncement({
     const notes = renderReleaseNotes(release);
     if (notes) blocks.push(notes);
   } else if (changeCount > 1) {
-    const list = renderChangeList({ changes, userMap, repoUrl, maxPerAuthor });
+    const list = renderChangeList({ changes, userMap, repoUrl, compareUrl, maxPerAuthor });
     if (list) blocks.push({ type: 'section', text: { type: 'mrkdwn', text: list } });
   } else {
     blocks.push({

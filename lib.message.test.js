@@ -454,6 +454,39 @@ describe.each([
   });
 });
 
+describe.each([
+  ['deploy status', buildDeployMessage],
+  ['announcement', buildProdAnnouncement],
+])('%s Slack text', (_, buildMessage) => {
+  const purposes = [{ name: 'prod', status: 'success' }];
+
+  it('escapes Slack mentions in the PR title in fallback text', () => {
+    const pr = { number: 7, title: 'Review <!channel> and <@U123> & ship', url: 'https://gh/pull/7' };
+    const { text } = buildMessage({ purposes, pr, mention: 'the author' });
+    expect(text).toContain('Review &lt;!channel&gt; and &lt;@U123&gt; &amp; ship');
+    expect(text).not.toMatch(/<!channel>|<@U123>/);
+  });
+
+  it('limits large change lists while keeping complete Slack links', () => {
+    const repoUrl = 'https://github.com/org/repo';
+    const compareUrl = `${repoUrl}/compare/base...head`;
+    const changes = Array.from({ length: 80 }, (_, index) => ({
+      login: `author-${index}`,
+      subject: 'A detailed deployment change to test Slack message payloads',
+      prNumber: index + 1,
+    }));
+    const { blocks } = buildMessage({ purposes, changes, repoUrl, compareUrl });
+    const section = blocks.find((block) => block.text?.text?.startsWith('80 commits from 80 authors'));
+    const text = section.text.text;
+    expect(text.length).toBeLessThanOrEqual(3000);
+    expect(text).toContain(`<${compareUrl}|View all changes>`);
+    const links = text.split('\n').filter((line) => line.startsWith('    • '));
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.length).toBeLessThan(changes.length);
+    for (const line of links) expect(line).toMatch(/^ {4}• <https:\/\/github\.com\/org\/repo\/pull\/\d+\|[^>]+>$/);
+  });
+});
+
 describe('buildProdAnnouncement', () => {
   it('names a custom final purpose in the announcement', () => {
     const { text, blocks } = buildProdAnnouncement({

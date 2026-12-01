@@ -12,25 +12,37 @@ function createLogger(title) {
   };
 }
 
-async function githubApi(path, token, { warn = () => {}, userAgent = 'arda-deploy-notify' } = {}) {
+function githubClient(token) {
+  const octokit = getOctokit(token, { userAgent: 'arda-deploy-notify' });
+  octokit.hook.before('request', ({ headers }) => {
+    headers['x-github-api-version'] = '2022-11-28';
+  });
+  return octokit;
+}
+
+async function withGitHub({ repository, token, warn }, operation, fallback, request) {
   try {
-    const res = await fetch(`https://api.github.com${path}`, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${token}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': userAgent,
-      },
-    });
-    if (!res.ok) {
-      warn(`GitHub API ${path} returned ${res.status}`);
-      return null;
-    }
-    return await res.json();
+    const [owner, repo] = repository.split('/');
+    return await request(githubClient(token), { owner, repo });
   } catch (err) {
-    warn(`GitHub API ${path} failed: ${err.message}`);
-    return null;
+    warn(`GitHub ${operation} failed: ${err.message}`);
+    return fallback;
   }
+}
+
+async function fetchPrForCommit({ repository, sha, token, warn = () => {} }) {
+  if (!sha) return null;
+  return withGitHub({ repository, token, warn }, 'commit pull request lookup', null, async (octokit, repo) => {
+    const { data } = await octokit.rest.repos.listPullRequestsAssociatedWithCommit({ ...repo, commit_sha: sha });
+    const pr = data[0];
+    if (!pr) return null;
+    return {
+      number: pr.number,
+      title: pr.title ?? '',
+      url: pr.html_url,
+      author: pr.user?.login ?? null,
+    };
+  });
 }
 
 async function fetchRelease({ repository, tag, token, warn }) {
@@ -38,7 +50,7 @@ async function fetchRelease({ repository, tag, token, warn }) {
   if (!tag || !token || !owner || !repo) return null;
 
   try {
-    const { data } = await getOctokit(token).rest.repos.getReleaseByTag({ owner, repo, tag });
+    const { data } = await githubClient(token).rest.repos.getReleaseByTag({ owner, repo, tag });
     return { body: data.body ?? '', url: data.html_url };
   } catch (err) {
     if (err.status !== 404) warn(`GitHub release lookup failed: ${err.message}`);
@@ -56,36 +68,47 @@ function readUserMap(workspace, relativePath) {
 
 const FRONTIER_LOOKBACK = 20;
 
-async function lastSuccessfulPurposeSha({ repository, purpose, excludeShas = [], token, warn }) {
-  const encodedPurpose = encodeURIComponent(purpose);
-  const deployments = await githubApi(
-    `/repos/${repository}/deployments?environment=${encodedPurpose}&per_page=${FRONTIER_LOOKBACK}`,
-    token,
-    { warn },
+async function latestActiveDeploymentStatus({ repository, deploymentId, token, warn }) {
+  return withGitHub({ repository, token, warn }, 'deployment status lookup', null, async (octokit, repo) => {
+    const pages = octokit.paginate.iterator(octokit.rest.repos.listDeploymentStatuses, {
+      ...repo, deployment_id: deploymentId, per_page: 100,
+    });
+    for await (const { data } of pages) {
+      const status = data.find(({ state }) => state !== 'inactive');
+      if (status) return status.state;
+    }
+    return null;
+  });
+}
+
+async function lastSuccessfulPurposeSha({ repository, purpose, excludeShas, token, warn }) {
+  const deployments = await withGitHub(
+    { repository, token, warn }, 'deployment lookup', [],
+    async (octokit, repo) => {
+      const { data } = await octokit.rest.repos.listDeployments({
+        ...repo, environment: purpose, per_page: FRONTIER_LOOKBACK,
+      });
+      return data;
+    },
   );
-  if (!Array.isArray(deployments)) return null;
   for (const deployment of deployments) {
     if (excludeShas.includes(deployment.sha)) continue;
-    const statuses = await githubApi(
-      `/repos/${repository}/deployments/${deployment.id}/statuses?per_page=1`,
-      token,
-      { warn },
-    );
-    if (statuses?.[0]?.state === 'success') return deployment.sha;
+    const status = await latestActiveDeploymentStatus({ repository, deploymentId: deployment.id, token, warn });
+    if (status === 'success') return deployment.sha;
   }
   return null;
 }
 
-async function lastSuccessfulRunSha({ repository, workflowFile, branch, excludeShas = [], token, warn }) {
-  const data = await githubApi(
-    `/repos/${repository}/actions/workflows/${workflowFile}/runs?status=success&per_page=${FRONTIER_LOOKBACK}`,
-    token,
-    { warn },
-  );
-  const run = (data?.workflow_runs || []).find(
-    (candidate) => candidate.head_branch === branch && !excludeShas.includes(candidate.head_sha),
-  );
-  return run?.head_sha || null;
+async function lastSuccessfulRunSha({ repository, workflowFile, branch, excludeShas, token, warn }) {
+  return withGitHub({ repository, token, warn }, 'successful workflow run lookup', null, async (octokit, repo) => {
+    const { data } = await octokit.rest.actions.listWorkflowRuns({
+      ...repo, workflow_id: workflowFile, status: 'success', per_page: FRONTIER_LOOKBACK,
+    });
+    const run = data.workflow_runs.find(
+      (candidate) => candidate.head_branch === branch && !excludeShas.includes(candidate.head_sha),
+    );
+    return run?.head_sha || null;
+  });
 }
 
 async function lastSuccessfulDeploySha({
@@ -104,9 +127,14 @@ async function lastSuccessfulDeploySha({
 }
 
 async function compareCommits({ repository, base, head = DEFAULT_BRANCH, token, warn = () => {} }) {
-  const data = await githubApi(`/repos/${repository}/compare/${base}...${head}`, token, { warn });
-  if (!data || !Array.isArray(data.commits)) return [];
-  return data.commits.map((entry) => {
+  const commits = await withGitHub({ repository, token, warn }, 'commit comparison', [], (octokit, repo) => (
+    octokit.paginate(
+      octokit.rest.repos.compareCommitsWithBasehead,
+      { ...repo, basehead: `${base}...${head}`, per_page: 100 },
+      ({ data }) => Array.isArray(data) ? data : data.commits,
+    )
+  ));
+  return commits.map((entry) => {
     const subject = String(entry.commit?.message || '').split('\n')[0];
     return {
       sha: entry.sha,
@@ -123,13 +151,11 @@ async function compareCommits({ repository, base, head = DEFAULT_BRANCH, token, 
 
 async function runJobs({ repository, runId, token, warn = () => {} }) {
   if (!runId) return [];
-  const data = await githubApi(
-    `/repos/${repository}/actions/runs/${runId}/jobs?per_page=100`,
-    token,
-    { warn },
-  );
-  if (!data || !Array.isArray(data.jobs)) return [];
-  return data.jobs.map((job) => ({
+  const jobs = await withGitHub({ repository, token, warn }, 'workflow job lookup', [], (octokit, repo) => (
+    octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, { ...repo, run_id: runId, per_page: 100 })
+  ));
+  return jobs.map((job) => ({
+    id: job.id,
     name: job.name ?? '',
     status: job.status ?? null,
     conclusion: job.conclusion ?? null,
@@ -141,21 +167,16 @@ async function runJobs({ repository, runId, token, warn = () => {} }) {
 
 async function awaitingApprovalPurposes({ repository, runId, token, warn = () => {} }) {
   if (!runId) return [];
-  const data = await githubApi(
-    `/repos/${repository}/actions/runs/${runId}/pending_deployments`,
-    token,
-    { warn },
-  );
-  if (!Array.isArray(data)) return [];
-  return data
-    .map((pending) => String(pending?.environment?.name ?? '').toLowerCase())
-    .filter(Boolean);
+  return withGitHub({ repository, token, warn }, 'pending deployment lookup', [], async (octokit, repo) => {
+    const { data } = await octokit.rest.actions.getPendingDeploymentsForRun({ ...repo, run_id: runId });
+    return data.map((pending) => String(pending?.environment?.name ?? '').toLowerCase()).filter(Boolean);
+  });
 }
 
 module.exports = {
   DEFAULT_BRANCH,
   createLogger,
-  githubApi,
+  fetchPrForCommit,
   fetchRelease,
   readUserMap,
   lastSuccessfulDeploySha,
